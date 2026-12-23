@@ -1,0 +1,484 @@
+{
+  "name": "remote-workspace-organizer",
+  "displayName": "Remote Workspace Organizer",
+  "description": "Organize Remote SSH, WSL, Dev Containers, Tunnels, and Codespaces folders with smart auto-grouping, pinning, aliases, fuzzy quick-open, and batch history cleanup for VS Code & Cursor.",
+  "version": "0.2.1",
+  "publisher": "ink19",
+  "license": "MIT",
+  "icon": "resources/icon.png",
+  "galleryBanner": {
+    "color": "#1E222A",
+    "theme": "dark"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ink19/remote-workspace-organizer.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ink19/remote-workspace-organizer/issues"
+  },
+  "homepage": "https://github.com/ink19/remote-workspace-organizer#readme",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "extensionKind": [
+    "ui"
+  ],
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "remote",
+    "ssh",
+    "wsl",
+    "dev-containers",
+    "tunnels",
+    "codespaces",
+    "worktree",
+    "workspaces",
+    "organizer",
+    "cursor",
+    "remote-explorer"
+  ],
+  "activationEvents": [
+    "onView:remoteOrganizer.workspaces",
+    "onCommand:remoteOrganizer.quickOpen",
+    "onCommand:remoteOrganizer.smartCleanup"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "remoteOrganizer",
+          "title": "Remote Workspaces",
+          "icon": "resources/sidebar-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "remoteOrganizer": [
+        {
+          "id": "remoteOrganizer.workspaces",
+          "name": "Remote Workspaces"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "remoteOrganizer.workspaces",
+        "contents": "No remote folders found in history (SSH, WSL, Containers, Tunnels, Codespaces).\n[Refresh](command:remoteOrganizer.refresh)\n[Clear Filter](command:remoteOrganizer.clearFilter)"
+      }
+    ],
+    "commands": [
+      {
+        "command": "remoteOrganizer.refresh",
+        "title": "Refresh Remote Workspaces",
+        "category": "Remote Organizer",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "remoteOrganizer.quickOpen",
+        "title": "Quick Open Remote Workspace",
+        "category": "Remote Organizer",
+        "icon": "$(search)"
+      },
+      {
+        "command": "remoteOrganizer.filter",
+        "title": "Filter Remote Workspaces",
+        "category": "Remote Organizer",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "remoteOrganizer.clearFilter",
+        "title": "Clear Filter",
+        "category": "Remote Organizer",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "remoteOrganizer.switchGroupMode",
+        "title": "Switch Grouping Mode",
+        "category": "Remote Organizer",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "remoteOrganizer.switchSortMode",
+        "title": "Switch Sort Order",
+        "category": "Remote Organizer",
+        "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "remoteOrganizer.cleanInvalidFolders",
+        "title": "Clean Invalid Folders",
+        "category": "Remote Organizer",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "remoteOrganizer.smartCleanup",
+        "title": "Smart Cleanup Native Remote History...",
+        "category": "Remote Organizer",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "remoteOrganizer.batchRemove",
+        "title": "Batch Remove from History...",
+        "category": "Remote Organizer",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "remoteOrganizer.openCurrentWindow",
+        "title": "Open in Current Window",
+        "category": "Remote Organizer",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "remoteOrganizer.openNewWindow",
+        "title": "Open in New Window",
+        "category": "Remote Organizer",
+        "icon": "$(empty-window)"
+      },
+      {
+        "command": "remoteOrganizer.pin",
+        "title": "Pin Workspace",
+        "category": "Remote Organizer",
+        "icon": "$(pin)"
+      },
+      {
+        "command": "remoteOrganizer.unpin",
+        "title": "Unpin Workspace",
+        "category": "Remote Organizer",
+        "icon": "$(pinned)"
+      },
+      {
+        "command": "remoteOrganizer.setAlias",
+        "title": "Set Alias / Note...",
+        "category": "Remote Organizer",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "remoteOrganizer.assignGroup",
+        "title": "Move to Custom Group...",
+        "category": "Remote Organizer",
+        "icon": "$(tag)"
+      },
+      {
+        "command": "remoteOrganizer.removeFromHistory",
+        "title": "Remove from Native Remote History",
+        "category": "Remote Organizer",
+        "icon": "$(close)"
+      },
+      {
+        "command": "remoteOrganizer.copyPath",
+        "title": "Copy Remote Path",
+        "category": "Remote Organizer",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "remoteOrganizer.cleanGroup",
+        "title": "Clean Unpinned in Group from History",
+        "category": "Remote Organizer",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "remoteOrganizer.renameCustomGroup",
+        "title": "Rename Custom Group...",
+        "category": "Remote Organizer",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "remoteOrganizer.deleteCustomGroup",
+        "title": "Dissolve Custom Group",
+        "category": "Remote Organizer",
+        "icon": "$(close-all)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "remoteOrganizer.quickOpen",
+        "key": "ctrl+alt+r",
+        "mac": "cmd+alt+r"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "remoteOrganizer.quickOpen",
+          "when": "view == remoteOrganizer.workspaces",
+          "group": "navigation@1"
+        },
+        {
+          "command": "remoteOrganizer.filter",
+          "when": "view == remoteOrganizer.workspaces && !remoteOrganizer.hasFilter",
+          "group": "navigation@2"
+        },
+        {
+          "command": "remoteOrganizer.clearFilter",
+          "when": "view == remoteOrganizer.workspaces && remoteOrganizer.hasFilter",
+          "group": "navigation@2"
+        },
+        {
+          "command": "remoteOrganizer.cleanInvalidFolders",
+          "when": "view == remoteOrganizer.workspaces",
+          "group": "navigation@3"
+        },
+        {
+          "command": "remoteOrganizer.refresh",
+          "when": "view == remoteOrganizer.workspaces",
+          "group": "navigation@4"
+        },
+        {
+          "command": "remoteOrganizer.switchGroupMode",
+          "when": "view == remoteOrganizer.workspaces",
+          "group": "1_view@1"
+        },
+        {
+          "command": "remoteOrganizer.switchSortMode",
+          "when": "view == remoteOrganizer.workspaces",
+          "group": "1_view@2"
+        },
+        {
+          "command": "remoteOrganizer.smartCleanup",
+          "when": "view == remoteOrganizer.workspaces",
+          "group": "2_cleanup@1"
+        },
+        {
+          "command": "remoteOrganizer.batchRemove",
+          "when": "view == remoteOrganizer.workspaces",
+          "group": "2_cleanup@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "remoteOrganizer.openCurrentWindow",
+          "when": "view == remoteOrganizer.workspaces && (viewItem == workspace || viewItem == workspacePinned || viewItem == dirWorkspace || viewItem == dirWorkspacePinned)",
+          "group": "inline@1"
+        },
+        {
+          "command": "remoteOrganizer.openNewWindow",
+          "when": "view == remoteOrganizer.workspaces && (viewItem == workspace || viewItem == workspacePinned || viewItem == dirWorkspace || viewItem == dirWorkspacePinned)",
+          "group": "inline@2"
+        },
+        {
+          "command": "remoteOrganizer.pin",
+          "when": "view == remoteOrganizer.workspaces && (viewItem == workspace || viewItem == dirWorkspace)",
+          "group": "inline@3"
+        },
+        {
+          "command": "remoteOrganizer.unpin",
+          "when": "view == remoteOrganizer.workspaces && (viewItem == workspacePinned || viewItem == dirWorkspacePinned)",
+          "group": "inline@3"
+        },
+        {
+          "command": "remoteOrganizer.removeFromHistory",
+          "when": "view == remoteOrganizer.workspaces && (viewItem == workspace || viewItem == workspacePinned)",
+          "group": "inline@4"
+        },
+        {
+          "command": "remoteOrganizer.openCurrentWindow",
+          "when": "view == remoteOrganizer.workspaces && (viewItem == workspace || viewItem == workspacePinned || viewItem == dirWorkspace || viewItem == dirWorkspacePinned)",
+          "group": "1_open@1"
+        },
+        {
+          "command": "remoteOrganizer.openNewWindow",
+          "when": "view == remoteOrganizer.workspaces && (viewItem == workspace || viewItem == workspacePinned || viewItem == dirWorkspace || viewItem == dirWorkspacePinned)",
+          "group": "1_open@2"
+        },
+        {
+          "command": "remoteOrganizer.pin",
+          "when": "view == remoteOrganizer.workspaces && (viewItem == workspace || viewItem == dirWorkspace)",
+          "group": "2_organize@1"
+        },
+        {
+          "command": "remoteOrganizer.unpin",
+          "when": "view == remoteOrganizer.workspaces && (viewItem == workspacePinned || viewItem == dirWorkspacePinned)",
+          "group": "2_organize@1"
+        },
+        {
+          "command": "remoteOrganizer.setAlias",
+          "when": "view == remoteOrganizer.workspaces && (viewItem == workspace || viewItem == workspacePinned || viewItem == dirWorkspace || viewItem == dirWorkspacePinned)",
+          "group": "2_organize@2"
+        },
+        {
+          "command": "remoteOrganizer.assignGroup",
+          "when": "view == remoteOrganizer.workspaces && (viewItem == workspace || viewItem == workspacePinned || viewItem == dirWorkspace || viewItem == dirWorkspacePinned)",
+          "group": "2_organize@3"
+        },
+        {
+          "command": "remoteOrganizer.copyPath",
+          "when": "view == remoteOrganizer.workspaces && (viewItem == workspace || viewItem == workspacePinned || viewItem == dirWorkspace || viewItem == dirWorkspacePinned || viewItem == dirNode)",
+          "group": "3_misc@1"
+        },
+        {
+          "command": "remoteOrganizer.removeFromHistory",
+          "when": "view == remoteOrganizer.workspaces && (viewItem == workspace || viewItem == workspacePinned || viewItem == dirWorkspace || viewItem == dirWorkspacePinned)",
+          "group": "4_danger@1"
+        },
+        {
+          "command": "remoteOrganizer.cleanInvalidFolders",
+          "when": "view == remoteOrganizer.workspaces && viewItem == host",
+          "group": "inline@1"
+        },
+        {
+          "command": "remoteOrganizer.cleanInvalidFolders",
+          "when": "view == remoteOrganizer.workspaces && viewItem == host",
+          "group": "1_cleanup@1"
+        },
+        {
+          "command": "remoteOrganizer.cleanGroup",
+          "when": "view == remoteOrganizer.workspaces && (viewItem == group || viewItem == customGroup || viewItem == dirNode || viewItem == dirWorkspace || viewItem == dirWorkspacePinned)",
+          "group": "inline@4"
+        },
+        {
+          "command": "remoteOrganizer.cleanGroup",
+          "when": "view == remoteOrganizer.workspaces && (viewItem == group || viewItem == customGroup || viewItem == dirNode || viewItem == dirWorkspace || viewItem == dirWorkspacePinned)",
+          "group": "4_danger@2"
+        },
+        {
+          "command": "remoteOrganizer.renameCustomGroup",
+          "when": "view == remoteOrganizer.workspaces && viewItem == customGroup",
+          "group": "1_edit@1"
+        },
+        {
+          "command": "remoteOrganizer.deleteCustomGroup",
+          "when": "view == remoteOrganizer.workspaces && viewItem == customGroup",
+          "group": "1_edit@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Remote Workspace Organizer",
+      "properties": {
+        "remoteOrganizer.groupMode": {
+          "type": "string",
+          "enum": [
+            "tree",
+            "path",
+            "prefix",
+            "flat"
+          ],
+          "enumDescriptions": [
+            "Hierarchical directory tree with compact folders (Recommended)",
+            "Flat 1-level groups by parent directory",
+            "Auto-group by name prefix (YYYY-MM, feat-*, fix-*, etc.)",
+            "Flat list (Pinned at top, rest sorted)"
+          ],
+          "default": "tree",
+          "description": "How remote workspaces are organized in the view."
+        },
+        "remoteOrganizer.sortMode": {
+          "type": "string",
+          "enum": [
+            "recent",
+            "dateDesc",
+            "nameAsc"
+          ],
+          "enumDescriptions": [
+            "Most recently opened first (matches native recency order)",
+            "Newest date prefix (YYYYMMDD) first, then recent",
+            "Alphabetical (A-Z)"
+          ],
+          "default": "recent",
+          "description": "How folders are sorted inside each group."
+        },
+        "remoteOrganizer.groupByHost": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Only show target level when multiple remote targets exist",
+            "Always group under remote target nodes (SSH host / WSL distro / Container / Tunnel)",
+            "Never show target level (show target in item description)"
+          ],
+          "default": "auto",
+          "description": "Whether to add a Remote Target level above folder groups."
+        },
+        "remoteOrganizer.clickAction": {
+          "type": "string",
+          "enum": [
+            "none",
+            "newWindow",
+            "currentWindow"
+          ],
+          "enumDescriptions": [
+            "Select only (use hover icons or context menu to open — matches native SSH Targets)",
+            "Open workspace in a new window on click",
+            "Open workspace in the current window on click"
+          ],
+          "default": "none",
+          "description": "Action when single-clicking a workspace item in the sidebar."
+        },
+        "remoteOrganizer.defaultOpenInNewWindow": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether pressing Enter in Quick Open (Cmd+Alt+R) opens in a new window by default."
+        },
+        "remoteOrganizer.showPinnedInGroups": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether pinned workspaces also appear inside their regular groups."
+        },
+        "remoteOrganizer.includeRecentOnlySsh": {
+          "type": "boolean",
+          "default": false,
+          "description": "In Cursor (when SSH Targets history exists), also include SSH entries found only in File > Open Recent."
+        },
+        "remoteOrganizer.customRules": {
+          "type": "array",
+          "default": [],
+          "description": "Optional custom regex grouping rules evaluated before auto-grouping. Each item: { \"name\": \"Group Name\", \"pattern\": \"regex matching path or folder name\", \"icon\": \"codicon-name\" }.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "pattern": {
+                "type": "string"
+              },
+              "icon": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "pattern"
+            ]
+          }
+        },
+        "remoteOrganizer.stateDbPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional override path to VS Code / Cursor globalStorage/state.vscdb. Leave empty for automatic detection."
+        },
+        "remoteOrganizer.sshConnectTimeoutSeconds": {
+          "type": "number",
+          "default": 8,
+          "description": "SSH connection timeout (seconds) when checking whether SSH remote directories still exist."
+        },
+        "remoteOrganizer.confirmBeforeCleanInvalid": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a 1-click confirmation prompt before removing detected invalid (non-existent) remote folders. Disable for instant zero-prompt cleanup."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run build",
+    "build": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "test": "node --test dist/test/*.test.js",
+    "package": "vsce package --no-dependencies",
+    "publish:vscode": "vsce publish --no-dependencies",
+    "publish:ovsx": "npx ovsx publish"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.2.0",
+    "typescript": "^5.6.0"
+  }
+}

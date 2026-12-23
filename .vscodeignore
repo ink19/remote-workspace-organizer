@@ -1,0 +1,13 @@
+.vscode/**
+.vscode-test/**
+src/**
+dist/test/**
+**/*.map
+**/*.ts
+tsconfig.json
+PUBLISH.md
+*.vsix
+node_modules/**
+.DS_Store
+.gitignore
+.git/**
