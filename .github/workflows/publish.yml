@@ -1,17 +1,27 @@
-name: Publish VS Code Extension
+name: Publish Extension
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: 'Target marketplace to publish to'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - vscode
+          - ovsx
   push:
     tags:
       - 'v*'
 
 jobs:
-  publish-vscode:
+  package:
+    name: Build, Test & Package VSIX
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
 
     steps:
       - name: Checkout repository
@@ -32,5 +42,55 @@ jobs:
       - name: Package VSIX
         run: npx --yes @vscode/vsce@latest package --no-dependencies -o extension.vsix
 
-      - name: Publish to Visual Studio Marketplace (Trusted Publishing)
+      - name: Upload VSIX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: extension-vsix
+          path: extension.vsix
+          retention-days: 1
+
+  publish-vscode:
+    name: Publish to VS Code Marketplace
+    needs: package
+    if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'vscode'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download VSIX artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: extension-vsix
+
+      - name: Publish to Visual Studio Marketplace (OIDC)
         run: npx --yes @vscode/vsce@latest publish --oidc --packagePath extension.vsix
+
+  publish-ovsx:
+    name: Publish to Open VSX
+    needs: package
+    if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'ovsx'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download VSIX artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: extension-vsix
+
+      - name: Publish to Open VSX Registry (OIDC)
+        run: npx --yes ovsx@latest publish extension.vsix --trusted-publishing
