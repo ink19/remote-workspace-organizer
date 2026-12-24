@@ -5,6 +5,8 @@ import {
   expandTilde,
   isFileNotFoundError,
   partitionInvalidByPinned,
+  reconcilePendingRemovals,
+  shouldWatchStateDbFile,
 } from '../cleanerUtils';
 import {
   buildGroupsForEntries,
@@ -13,6 +15,7 @@ import {
   collectTreeNodeEntries,
   derivePathGroupLabel,
   findDominantCommonRoot,
+  isRootRemotePath,
 } from '../grouper';
 import {
   extractDatePrefix,
@@ -391,4 +394,105 @@ test('buildTreeLayoutForEntries keeps stray root-level paths separated cleanly w
   );
   assert.equal(layout.rootWorkspaces.length, 1);
   assert.equal(layout.rootWorkspaces[0].remotePath, '/etc');
+});
+
+test('reconcilePendingRemovals filters stale DB entries until flushed or expired', () => {
+  const entries = parseRecentlyOpenedJson(
+    JSON.stringify({
+      entries: [
+        { folderUri: 'vscode-remote://ssh-remote+9.134.11.40/data/a' },
+        { folderUri: 'vscode-remote://ssh-remote+9.134.11.40/data/b' },
+        { folderUri: 'vscode-remote://ssh-remote+9.134.11.40/data/c' },
+      ],
+    }),
+  );
+  const [a, b, c] = entries;
+
+  // Before flush: a is still in DB and within grace window -> stays hidden
+  const pending = new Map<string, number>([
+    [a.id, 2000],
+    [b.id, 500],
+  ]);
+  const r1 = reconcilePendingRemovals([a, b, c], pending, 1000);
+  assert.deepEqual(
+    r1.entries.map((e) => e.folderName),
+    ['b', 'c'],
+  );
+  assert.deepEqual(Array.from(r1.remainingPending.keys()), [a.id]);
+
+  // After DB flushes a away: pending entry is cleared automatically
+  const r2 = reconcilePendingRemovals([b, c], r1.remainingPending, 1200);
+  assert.deepEqual(
+    r2.entries.map((e) => e.folderName),
+    ['b', 'c'],
+  );
+  assert.equal(r2.remainingPending.size, 0);
+
+  // If a is still in DB after grace window expires: item reappears honestly
+  const r3 = reconcilePendingRemovals([a, b, c], r1.remainingPending, 2500);
+  assert.deepEqual(
+    r3.entries.map((e) => e.folderName),
+    ['a', 'b', 'c'],
+  );
+  assert.equal(r3.remainingPending.size, 0);
+});
+
+test('shouldWatchStateDbFile matches SQLite db sidecars and null filenames', () => {
+  assert.equal(shouldWatchStateDbFile('state.vscdb', 'state.vscdb'), true);
+  assert.equal(shouldWatchStateDbFile('state.vscdb', 'state.vscdb-wal'), true);
+  assert.equal(shouldWatchStateDbFile('state.vscdb', 'state.vscdb-journal'), true);
+  assert.equal(shouldWatchStateDbFile('state.vscdb', 'state.vscdb-shm'), true);
+  assert.equal(shouldWatchStateDbFile('state.vscdb', null), true);
+  assert.equal(shouldWatchStateDbFile('state.vscdb', undefined), true);
+  assert.equal(shouldWatchStateDbFile('state.vscdb', 'other.db'), false);
+  assert.equal(shouldWatchStateDbFile('state.vscdb', 'state.vscdb.backup'), false);
+});
+
+test('root directory entries are hidden while preserving host sections and unwrapping single root dir', () => {
+  assert.equal(isRootRemotePath('/'), true);
+  assert.equal(isRootRemotePath('///'), true);
+  assert.equal(isRootRemotePath('/data'), false);
+
+  const raw = JSON.stringify({
+    entries: [
+      { folderUri: 'vscode-remote://ssh-remote+host-a/data/home/user/WorkGit/app1' },
+      { folderUri: 'vscode-remote://ssh-remote+host-a/data/home/user/workspace/app2' },
+      { folderUri: 'vscode-remote://ssh-remote+host-a/' },
+      { folderUri: 'vscode-remote://ssh-remote+host-b/' },
+    ],
+  });
+  const entries = parseRecentlyOpenedJson(raw);
+  const meta: UserMetadata = {
+    pinned: [entries[2].id],
+    aliases: {},
+    customGroups: {},
+    customGroupOrder: [],
+  };
+
+  // Tree mode hides `/`, unwraps /data/home/user, and keeps host-b with count 0
+  const sections = buildHostSections(entries, meta, { ...DEFAULT_OPTS, groupMode: 'tree' });
+  assert.equal(sections.length, 2);
+
+  const hostA = sections[0];
+  assert.equal(hostA.host, 'host-a');
+  assert.equal(hostA.totalCount, 2);
+  assert.equal(hostA.tree?.unwrappedRootPath, '/data/home/user');
+  assert.deepEqual(hostA.tree?.rootWorkspaces, []);
+  assert.deepEqual(
+    hostA.tree?.rootDirs.map((d) => d.label),
+    ['WorkGit', 'workspace'],
+  );
+
+  const hostB = sections[1];
+  assert.equal(hostB.host, 'host-b');
+  assert.equal(hostB.totalCount, 0);
+  assert.deepEqual(hostB.tree?.rootDirs, []);
+  assert.deepEqual(hostB.tree?.rootWorkspaces, []);
+
+  // Non-tree group mode also excludes `/` (even if pinned)
+  const groups = buildGroupsForEntries(entries.slice(0, 3), meta, DEFAULT_OPTS, 'ssh::host-a');
+  assert.deepEqual(
+    groups.flatMap((g) => g.items.map((i) => i.remotePath)),
+    ['/data/home/user/WorkGit/app1', '/data/home/user/workspace/app2'],
+  );
 });

@@ -1,8 +1,10 @@
 import * as vscode from 'vscode';
+import { reconcilePendingRemovals } from './cleanerUtils';
 import {
   buildGroupsForEntries,
   buildHostSections,
   buildTreeLayoutForEntries,
+  isRootRemotePath,
 } from './grouper';
 import { makeEntryId, parseRemoteAuthority } from './parser';
 import { RemoteStorage } from './storage';
@@ -86,9 +88,61 @@ export class RemoteOrganizerTreeProvider implements vscode.TreeDataProvider<Tree
   private filterQuery = '';
   private lastError: string | undefined;
   private invalidIds = new Set<string>();
+  private pendingRemovedIds = new Map<string, number>();
+  private reconcileTimer: NodeJS.Timeout | undefined;
   private treeView: vscode.TreeView<TreeNode> | undefined;
 
+  private static readonly OPTIMISTIC_REMOVE_GRACE_MS = 5000;
+  private static readonly RECONCILE_DELAY_MS = 1200;
+
   constructor(private readonly storage: RemoteStorage) {}
+
+  public dispose(): void {
+    if (this.reconcileTimer) {
+      clearTimeout(this.reconcileTimer);
+      this.reconcileTimer = undefined;
+    }
+    this.onDidChangeTreeDataEmitter.dispose();
+  }
+
+  public clearPendingRemovals(): void {
+    this.pendingRemovedIds.clear();
+    if (this.reconcileTimer) {
+      clearTimeout(this.reconcileTimer);
+      this.reconcileTimer = undefined;
+    }
+  }
+
+  private scheduleReconcile(delayMs: number): void {
+    if (this.reconcileTimer) {
+      clearTimeout(this.reconcileTimer);
+    }
+    this.reconcileTimer = setTimeout(() => {
+      this.reconcileTimer = undefined;
+      void this.reload();
+    }, delayMs);
+  }
+
+  /**
+   * Immediately remove deleted entries from the visible tree and protect them
+   * from stale state.vscdb reads while Cursor/VS Code flushes asynchronously.
+   */
+  public applyOptimisticRemoval(ids: string[]): void {
+    if (ids.length === 0) {
+      return;
+    }
+    const expiresAt = Date.now() + RemoteOrganizerTreeProvider.OPTIMISTIC_REMOVE_GRACE_MS;
+    const idSet = new Set(ids);
+    for (const id of idSet) {
+      this.pendingRemovedIds.set(id, expiresAt);
+      this.invalidIds.delete(id);
+    }
+    this.metadata = this.storage.getMetadata();
+    this.entries = this.entries.filter((e) => !idSet.has(e.id));
+    this.updateViewDescription();
+    this.onDidChangeTreeDataEmitter.fire();
+    this.scheduleReconcile(RemoteOrganizerTreeProvider.RECONCILE_DELAY_MS);
+  }
 
   public setInvalidIds(ids: Set<string>): void {
     this.invalidIds = new Set(ids);
@@ -133,10 +187,13 @@ export class RemoteOrganizerTreeProvider implements vscode.TreeDataProvider<Tree
   public async reload(): Promise<void> {
     this.metadata = this.storage.getMetadata();
     const { entries, error } = await this.storage.readRemoteEntries();
-    this.entries = entries;
+    const now = Date.now();
+    const reconciled = reconcilePendingRemovals(entries, this.pendingRemovedIds, now);
+    this.pendingRemovedIds = reconciled.remainingPending;
+    this.entries = reconciled.entries;
     this.lastError = error;
     if (this.invalidIds.size > 0) {
-      const presentIds = new Set(entries.map((e) => e.id));
+      const presentIds = new Set(this.entries.map((e) => e.id));
       for (const id of Array.from(this.invalidIds)) {
         if (!presentIds.has(id)) {
           this.invalidIds.delete(id);
@@ -145,6 +202,15 @@ export class RemoteOrganizerTreeProvider implements vscode.TreeDataProvider<Tree
     }
     this.updateViewDescription();
     this.onDidChangeTreeDataEmitter.fire();
+
+    if (this.pendingRemovedIds.size > 0) {
+      const soonestExpiry = Math.min(...this.pendingRemovedIds.values());
+      const nextDelay = Math.max(
+        200,
+        Math.min(2000, soonestExpiry - Date.now() + 50),
+      );
+      this.scheduleReconcile(nextDelay);
+    }
   }
 
   public refreshViewOnly(): void {
@@ -196,6 +262,7 @@ export class RemoteOrganizerTreeProvider implements vscode.TreeDataProvider<Tree
     }
 
     this.treeView.message = undefined;
+    const visibleEntries = this.entries.filter((e) => !isRootRemotePath(e.remotePath));
     const targets = Array.from(new Set(this.entries.map((e) => `${e.remoteKind}::${e.host}`)));
     const parts: string[] = [];
 
@@ -205,7 +272,7 @@ export class RemoteOrganizerTreeProvider implements vscode.TreeDataProvider<Tree
       parts.push(`${targets.length} targets`);
     }
 
-    parts.push(`${this.entries.length}`);
+    parts.push(`${visibleEntries.length}`);
 
     if (this.filterQuery) {
       parts.push(`Filter: "${this.filterQuery}"`);
@@ -257,6 +324,15 @@ export class RemoteOrganizerTreeProvider implements vscode.TreeDataProvider<Tree
       item.description = descParts.join(' · ');
       item.iconPath = new vscode.ThemeIcon(iconForRemoteKind(element.section.remoteKind));
       item.contextValue = 'host';
+      const tooltip = new vscode.MarkdownString(undefined, true);
+      tooltip.appendMarkdown(
+        `**${element.section.host}** (${element.section.remoteKindLabel} · ${element.section.totalCount})\n\n`,
+      );
+      if (element.section.tree?.unwrappedRootPath) {
+        tooltip.appendMarkdown(`- **Common Root**: \`${element.section.tree.unwrappedRootPath}\`\n`);
+      }
+      tooltip.appendMarkdown(`- Click $(plug) to connect to \`/\`\n`);
+      item.tooltip = tooltip;
       return item;
     }
 

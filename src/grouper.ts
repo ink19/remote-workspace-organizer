@@ -1,5 +1,5 @@
 import * as path from 'path';
-import { extractDatePrefix, parseDatePrefixToTimestamp } from './parser';
+import { extractDatePrefix, normalizePosixPath, parseDatePrefixToTimestamp } from './parser';
 import {
   CustomRule,
   DirectoryTreeNode,
@@ -11,6 +11,10 @@ import {
   UserMetadata,
   WorkspaceGroup,
 } from './types';
+
+export function isRootRemotePath(remotePath: string): boolean {
+  return normalizePosixPath(remotePath) === '/';
+}
 
 /**
  * Find the deepest ancestor directory shared by the majority of DISTINCT parentPaths.
@@ -230,15 +234,16 @@ export function buildGroupsForEntries(
   options: GroupingOptions,
   host?: string,
 ): WorkspaceGroup[] {
+  const visibleEntries = entries.filter((e) => !isRootRemotePath(e.remotePath));
   const pinnedSet = new Set(metadata.pinned);
   const compiledRules = compileRules(options.customRules);
   const commonRoot =
     options.groupMode === 'path'
-      ? findDominantCommonRoot(entries.map((e) => e.parentPath))
+      ? findDominantCommonRoot(visibleEntries.map((e) => e.parentPath))
       : null;
 
   // 1. Pinned group (preserving user's pinned order)
-  const entryById = new Map(entries.map((e) => [e.id, e]));
+  const entryById = new Map(visibleEntries.map((e) => [e.id, e]));
   const pinnedItems: RemoteEntry[] = [];
   for (const id of metadata.pinned) {
     const entry = entryById.get(id);
@@ -252,7 +257,7 @@ export function buildGroupsForEntries(
   const ruleMap = new Map<string, { icon?: string; items: RemoteEntry[] }>();
   const autoMap = new Map<string, RemoteEntry[]>();
 
-  for (const entry of entries) {
+  for (const entry of visibleEntries) {
     if (pinnedSet.has(entry.id) && !options.showPinnedInGroups) {
       continue;
     }
@@ -502,12 +507,13 @@ export function buildTreeLayoutForEntries(
   options: GroupingOptions,
   host?: string,
 ): TreeLayoutResult {
+  const visibleEntries = entries.filter((e) => !isRootRemotePath(e.remotePath));
   const pinnedSet = new Set(metadata.pinned);
   const compiledRules = compileRules(options.customRules);
   const hostPrefix = host ? `${host}::` : 'all::';
 
   // 1. Pinned group
-  const entryById = new Map(entries.map((e) => [e.id, e]));
+  const entryById = new Map(visibleEntries.map((e) => [e.id, e]));
   const pinnedItems: RemoteEntry[] = [];
   for (const id of metadata.pinned) {
     const entry = entryById.get(id);
@@ -521,7 +527,7 @@ export function buildTreeLayoutForEntries(
   const ruleMap = new Map<string, { icon?: string; items: RemoteEntry[] }>();
   const treeEntries: RemoteEntry[] = [];
 
-  for (const entry of entries) {
+  for (const entry of visibleEntries) {
     if (pinnedSet.has(entry.id) && !options.showPinnedInGroups) {
       continue;
     }

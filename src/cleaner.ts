@@ -12,6 +12,7 @@ import { RemoteEntry, RemoteKind, UserMetadata } from './types';
 export interface RemoveResult {
   removed: number;
   failed: number;
+  removedIds: string[];
 }
 
 export interface InvalidScanResult {
@@ -81,7 +82,7 @@ export async function removeEntriesFromNativeHistory(
     await storage.removeMetadataForIds(succeededIds);
   }
 
-  return { removed, failed };
+  return { removed, failed, removedIds: succeededIds };
 }
 
 /**
@@ -418,10 +419,10 @@ export async function runOneClickCleanInvalid(
   metadata: UserMetadata,
   storage: RemoteStorage,
   scopeLabel?: string,
-): Promise<{ changed: boolean; remainingInvalidIds: Set<string> }> {
+): Promise<{ changed: boolean; remainingInvalidIds: Set<string>; removedIds: string[] }> {
   if (entries.length === 0) {
     vscode.window.showInformationMessage('No remote workspaces found in history.');
-    return { changed: false, remainingInvalidIds: new Set() };
+    return { changed: false, remainingInvalidIds: new Set(), removedIds: [] };
   }
 
   const scan = await vscode.window.withProgress(
@@ -439,7 +440,7 @@ export async function runOneClickCleanInvalid(
     vscode.window.showWarningMessage(
       `Could not verify some remote targets: ${scan.errors.join('; ')}. Tip: connect to the host in Cursor or ensure passwordless SSH is available.`,
     );
-    return { changed: false, remainingInvalidIds: new Set() };
+    return { changed: false, remainingInvalidIds: new Set(), removedIds: [] };
   }
 
   if (scan.missing.length === 0) {
@@ -450,7 +451,7 @@ export async function runOneClickCleanInvalid(
     vscode.window.showInformationMessage(
       `All ${scan.checkedCount} checked remote folder(s) still exist.${skippedNote}`,
     );
-    return { changed: false, remainingInvalidIds: new Set() };
+    return { changed: false, remainingInvalidIds: new Set(), removedIds: [] };
   }
 
   const { unpinned, pinned } = partitionInvalidByPinned(scan.missing, metadata.pinned);
@@ -463,15 +464,19 @@ export async function runOneClickCleanInvalid(
   // Zero-prompt instant 1-click mode (protects pinned folders)
   if (!confirmBeforeClean && unpinned.length > 0) {
     const result = await removeEntriesFromNativeHistory(unpinned, storage);
-    for (const item of unpinned) {
-      allInvalidIds.delete(item.id);
+    for (const id of result.removedIds) {
+      allInvalidIds.delete(id);
     }
     const pinnedNote =
       pinned.length > 0 ? ` (${pinned.length} pinned invalid folder(s) kept)` : '';
     vscode.window.showInformationMessage(
       `Cleaned ${result.removed} invalid remote folder(s) from native history.${pinnedNote}`,
     );
-    return { changed: result.removed > 0, remainingInvalidIds: allInvalidIds };
+    return {
+      changed: result.removed > 0,
+      remainingInvalidIds: allInvalidIds,
+      removedIds: result.removedIds,
+    };
   }
 
   // If ONLY pinned folders are invalid, open the review picker directly
@@ -481,7 +486,7 @@ export async function runOneClickCleanInvalid(
       'Review List...',
     );
     if (pick === 'Review List...') {
-      const changed = await confirmAndRemovePicker(
+      const removedIds = await confirmAndRemovePicker(
         `Invalid Pinned Folders (${pinned.length})`,
         'These pinned folders no longer exist on disk. Check any you want to remove.',
         pinned,
@@ -489,9 +494,16 @@ export async function runOneClickCleanInvalid(
         metadata,
         storage,
       );
-      return { changed, remainingInvalidIds: changed ? new Set() : allInvalidIds };
+      for (const id of removedIds) {
+        allInvalidIds.delete(id);
+      }
+      return {
+        changed: removedIds.length > 0,
+        remainingInvalidIds: allInvalidIds,
+        removedIds,
+      };
     }
-    return { changed: false, remainingInvalidIds: allInvalidIds };
+    return { changed: false, remainingInvalidIds: allInvalidIds, removedIds: [] };
   }
 
   // 1-click confirmation banner: "Clean All (N)" or "Review List..."
@@ -510,8 +522,8 @@ export async function runOneClickCleanInvalid(
 
   if (action === cleanAllBtn) {
     const result = await removeEntriesFromNativeHistory(unpinned, storage);
-    for (const item of unpinned) {
-      allInvalidIds.delete(item.id);
+    for (const id of result.removedIds) {
+      allInvalidIds.delete(id);
     }
     if (result.failed > 0) {
       vscode.window.showWarningMessage(
@@ -522,11 +534,15 @@ export async function runOneClickCleanInvalid(
         `Cleaned ${result.removed} invalid remote folder(s) from native history.`,
       );
     }
-    return { changed: result.removed > 0, remainingInvalidIds: allInvalidIds };
+    return {
+      changed: result.removed > 0,
+      remainingInvalidIds: allInvalidIds,
+      removedIds: result.removedIds,
+    };
   }
 
   if (action === reviewBtn) {
-    const changed = await confirmAndRemovePicker(
+    const removedIds = await confirmAndRemovePicker(
       `Invalid Remote Folders (${scan.missing.length})`,
       'Pre-selected folders no longer exist on disk (pinned items are unchecked by default).',
       scan.missing,
@@ -534,10 +550,17 @@ export async function runOneClickCleanInvalid(
       metadata,
       storage,
     );
-    return { changed, remainingInvalidIds: changed ? new Set() : allInvalidIds };
+    for (const id of removedIds) {
+      allInvalidIds.delete(id);
+    }
+    return {
+      changed: removedIds.length > 0,
+      remainingInvalidIds: allInvalidIds,
+      removedIds,
+    };
   }
 
-  return { changed: false, remainingInvalidIds: allInvalidIds };
+  return { changed: false, remainingInvalidIds: allInvalidIds, removedIds: [] };
 }
 
 interface CleanPickItem extends vscode.QuickPickItem {
@@ -551,10 +574,10 @@ async function confirmAndRemovePicker(
   preselectSet: Set<string>,
   metadata: UserMetadata,
   storage: RemoteStorage,
-): Promise<boolean> {
+): Promise<string[]> {
   if (candidates.length === 0) {
     vscode.window.showInformationMessage('No matching remote workspaces to clean.');
-    return false;
+    return [];
   }
 
   const pinnedSet = new Set(metadata.pinned);
@@ -579,7 +602,7 @@ async function confirmAndRemovePicker(
   });
 
   if (!selected || selected.length === 0) {
-    return false;
+    return [];
   }
 
   const pinnedCount = selected.filter((s) => pinnedSet.has(s.entry.id)).length;
@@ -595,7 +618,7 @@ async function confirmAndRemovePicker(
   );
 
   if (confirmed !== 'Remove from History') {
-    return false;
+    return [];
   }
 
   const result = await removeEntriesFromNativeHistory(
@@ -613,14 +636,14 @@ async function confirmAndRemovePicker(
     );
   }
 
-  return result.removed > 0;
+  return result.removedIds;
 }
 
 export async function runManualBatchRemove(
   entries: RemoteEntry[],
   metadata: UserMetadata,
   storage: RemoteStorage,
-): Promise<boolean> {
+): Promise<string[]> {
   return confirmAndRemovePicker(
     'Batch Remove from Native Remote History',
     'Select workspaces to remove (filter by name, path, date, remote type, or target)',
@@ -635,10 +658,10 @@ export async function runSmartCleanupWizard(
   entries: RemoteEntry[],
   metadata: UserMetadata,
   storage: RemoteStorage,
-): Promise<{ changed: boolean; remainingInvalidIds?: Set<string> }> {
+): Promise<{ changed: boolean; remainingInvalidIds?: Set<string>; removedIds: string[] }> {
   if (entries.length === 0) {
     vscode.window.showInformationMessage('No remote workspaces found in history.');
-    return { changed: false };
+    return { changed: false, removedIds: [] };
   }
 
   const choice = await vscode.window.showQuickPick(
@@ -671,14 +694,14 @@ export async function runSmartCleanupWizard(
   );
 
   if (!choice) {
-    return { changed: false };
+    return { changed: false, removedIds: [] };
   }
 
   const pinnedSet = new Set(metadata.pinned);
 
   if (choice.id === 'manual') {
-    const changed = await runManualBatchRemove(entries, metadata, storage);
-    return { changed };
+    const removedIds = await runManualBatchRemove(entries, metadata, storage);
+    return { changed: removedIds.length > 0, removedIds };
   }
 
   if (choice.id === 'missing') {
@@ -700,7 +723,7 @@ export async function runSmartCleanupWizard(
     );
 
     if (!daysPick) {
-      return { changed: false };
+      return { changed: false, removedIds: [] };
     }
 
     const cutoff = Date.now() - daysPick.days * 24 * 60 * 60 * 1000;
@@ -716,10 +739,10 @@ export async function runSmartCleanupWizard(
       vscode.window.showInformationMessage(
         `No unpinned YYYYMMDD-* folders older than ${daysPick.days} days found.`,
       );
-      return { changed: false };
+      return { changed: false, removedIds: [] };
     }
 
-    const changed = await confirmAndRemovePicker(
+    const removedIds = await confirmAndRemovePicker(
       `Dated Worktrees Older Than ${daysPick.days} Days (${oldDated.length})`,
       'Review and confirm entries to remove from native SSH history',
       oldDated,
@@ -727,7 +750,7 @@ export async function runSmartCleanupWizard(
       metadata,
       storage,
     );
-    return { changed };
+    return { changed: removedIds.length > 0, removedIds };
   }
 
   if (choice.id === 'keepRecent') {
@@ -745,7 +768,7 @@ export async function runSmartCleanupWizard(
     );
 
     if (!keepPick) {
-      return { changed: false };
+      return { changed: false, removedIds: [] };
     }
 
     const unpinned = entries.filter((e) => !pinnedSet.has(e.id));
@@ -755,10 +778,10 @@ export async function runSmartCleanupWizard(
       vscode.window.showInformationMessage(
         `You only have ${unpinned.length} unpinned remote workspace(s); nothing to clean.`,
       );
-      return { changed: false };
+      return { changed: false, removedIds: [] };
     }
 
-    const changed = await confirmAndRemovePicker(
+    const removedIds = await confirmAndRemovePicker(
       `Clean ${toRemove.length} Older Unpinned Workspace(s)`,
       `Keeping Pinned + ${keepPick.keep} most recent. Uncheck any entry you want to keep.`,
       toRemove,
@@ -766,8 +789,8 @@ export async function runSmartCleanupWizard(
       metadata,
       storage,
     );
-    return { changed };
+    return { changed: removedIds.length > 0, removedIds };
   }
 
-  return { changed: false };
+  return { changed: false, removedIds: [] };
 }

@@ -29,7 +29,7 @@ export function normalizePosixPath(p: string): string {
   if (!p) {
     return '/';
   }
-  return p.length > 1 ? p.replace(/\/+$/, '') : p;
+  return p.replace(/\/+$/, '') || '/';
 }
 
 export function makeEntryId(remoteKind: RemoteKind, host: string, remotePath: string): string {

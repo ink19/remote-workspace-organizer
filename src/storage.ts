@@ -2,6 +2,7 @@ import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { shouldWatchStateDbFile } from './cleanerUtils';
 import {
   mergeRemoteSources,
   parseRecentlyOpenedJson,
@@ -170,18 +171,19 @@ export class RemoteStorage {
 
     try {
       this.watcher = fs.watch(dir, (_eventType, filename) => {
-        if (!filename) {
+        if (!shouldWatchStateDbFile(dbName, filename)) {
           return;
         }
-        const name = filename.toString();
-        if (name === dbName || name === `${dbName}-wal` || name === `${dbName}-journal`) {
-          if (this.debounceTimer) {
-            clearTimeout(this.debounceTimer);
-          }
-          this.debounceTimer = setTimeout(() => {
-            this.onExternalChangeEmitter.fire();
-          }, 600);
+        if (this.debounceTimer) {
+          clearTimeout(this.debounceTimer);
         }
+        this.debounceTimer = setTimeout(() => {
+          this.debounceTimer = undefined;
+          this.onExternalChangeEmitter.fire();
+        }, 400);
+      });
+      this.watcher.on('error', () => {
+        this.stopWatching();
       });
     } catch {
       // fs.watch may not be supported on some filesystems

@@ -2,6 +2,21 @@
 
 All notable changes to **Remote Workspace Organizer** will be documented in this file.
 
+## [0.3.0] - 2026-12-24
+
+### Added
+- Host-level **Connect to Host (`/`)** inline button (`$(plug)`) and context menu actions (`connectHost`, `connectHostCurrentWindow`, `connectHostNewWindow`), plus a tooltip showing the common root path and connect hint.
+- Optimistic removal with reconciliation grace window (`reconcilePendingRemovals`) so removed workspaces disappear immediately without flickering back before `state.vscdb` flushes.
+- Simplified Chinese documentation ([README.zh-CN.md](README.zh-CN.md)) and visual demo assets in `media/`.
+
+### Changed
+- Root path (`/`) entries are now hidden from workspace groups, directory trees, Quick Open, and sidebar counts while remaining accessible directly from the host node.
+- Cleanup actions now return exact `removedIds` and only clear/update entries that were actually removed.
+- Improved `state.vscdb` file watching to include `-shm` sidecars, handle missing event filenames, debounce at `400ms`, and detach cleanly on watcher errors.
+
+### Fixed
+- Fixed `normalizePosixPath` to collapse slash-only paths (e.g. `///`) to `/`.
+
 ## [0.2.1] - 2026-12-22
 
 ### Changed

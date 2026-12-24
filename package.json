@@ -2,7 +2,7 @@
   "name": "remote-workspace-organizer",
   "displayName": "Remote Workspace Organizer",
   "description": "Organize Remote SSH, WSL, Dev Containers, Tunnels, and Codespaces folders with smart auto-grouping, pinning, aliases, fuzzy quick-open, and batch history cleanup for VS Code & Cursor.",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": "ink19",
   "license": "MIT",
   "icon": "resources/icon.png",
@@ -134,6 +134,24 @@
       {
         "command": "remoteOrganizer.openNewWindow",
         "title": "Open in New Window",
+        "category": "Remote Organizer",
+        "icon": "$(empty-window)"
+      },
+      {
+        "command": "remoteOrganizer.connectHost",
+        "title": "Connect to Host (/)",
+        "category": "Remote Organizer",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "remoteOrganizer.connectHostCurrentWindow",
+        "title": "Connect to Host (/) in Current Window",
+        "category": "Remote Organizer",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "remoteOrganizer.connectHostNewWindow",
+        "title": "Connect to Host (/) in New Window",
         "category": "Remote Organizer",
         "icon": "$(empty-window)"
       },
@@ -314,14 +332,29 @@
           "group": "4_danger@1"
         },
         {
-          "command": "remoteOrganizer.cleanInvalidFolders",
+          "command": "remoteOrganizer.connectHost",
           "when": "view == remoteOrganizer.workspaces && viewItem == host",
           "group": "inline@1"
         },
         {
           "command": "remoteOrganizer.cleanInvalidFolders",
           "when": "view == remoteOrganizer.workspaces && viewItem == host",
-          "group": "1_cleanup@1"
+          "group": "inline@2"
+        },
+        {
+          "command": "remoteOrganizer.connectHostCurrentWindow",
+          "when": "view == remoteOrganizer.workspaces && viewItem == host",
+          "group": "1_open@1"
+        },
+        {
+          "command": "remoteOrganizer.connectHostNewWindow",
+          "when": "view == remoteOrganizer.workspaces && viewItem == host",
+          "group": "1_open@2"
+        },
+        {
+          "command": "remoteOrganizer.cleanInvalidFolders",
+          "when": "view == remoteOrganizer.workspaces && viewItem == host",
+          "group": "2_cleanup@1"
         },
         {
           "command": "remoteOrganizer.cleanGroup",

@@ -5,7 +5,7 @@ import {
   runOneClickCleanInvalid,
   runSmartCleanupWizard,
 } from './cleaner';
-import { collectTreeNodeEntries } from './grouper';
+import { collectTreeNodeEntries, isRootRemotePath } from './grouper';
 import { RemoteStorage } from './storage';
 import {
   DirTreeNode,
@@ -56,6 +56,60 @@ async function openRemoteEntry(entry: RemoteEntry, forceNewWindow: boolean): Pro
   await vscode.commands.executeCommand('vscode.openFolder', uri, { forceNewWindow });
 }
 
+async function connectHostToRoot(
+  section: HostNode['section'],
+  allEntries: RemoteEntry[],
+  forceNewWindow: boolean,
+): Promise<void> {
+  const hostEntries = allEntries.filter(
+    (e) => e.remoteKind === section.remoteKind && e.host === section.host,
+  );
+
+  // For SSH targets in Cursor, prefer `anysphere.remote-ssh` commands so host encoding matches 100%
+  if (section.remoteKind === 'ssh' && hostEntries.some((e) => e.inSshTargets)) {
+    const nativeCmd = forceNewWindow
+      ? 'opensshremotes.explorer.reopenFolderInNewWindow'
+      : 'opensshremotes.explorer.reopenFolderInCurrentWindow';
+    try {
+      await vscode.commands.executeCommand(nativeCmd, {
+        hostname: section.host,
+        path: '/',
+      });
+      return;
+    } catch {
+      // Fallback to vscode.openFolder when opensshremotes command is unavailable
+    }
+  }
+
+  const rootEntry = hostEntries.find((e) => isRootRemotePath(e.remotePath));
+  if (rootEntry) {
+    const uri = vscode.Uri.parse(rootEntry.historyUri ?? rootEntry.rawUri);
+    await vscode.commands.executeCommand('vscode.openFolder', uri, { forceNewWindow });
+    return;
+  }
+
+  const sampleEntry = hostEntries[0];
+  let rootUri: vscode.Uri;
+  if (sampleEntry) {
+    const base = vscode.Uri.parse(sampleEntry.historyUri ?? sampleEntry.rawUri);
+    rootUri = base.with({ path: '/', query: '', fragment: '' });
+  } else {
+    const schemePrefix =
+      section.remoteKind === 'ssh'
+        ? 'ssh-remote'
+        : section.remoteKind === 'wsl'
+          ? 'wsl'
+          : section.remoteKind === 'tunnel'
+            ? 'tunnel'
+            : section.remoteKind === 'codespaces'
+              ? 'codespaces'
+              : 'ssh-remote';
+    rootUri = vscode.Uri.parse(`vscode-remote://${schemePrefix}+${encodeURIComponent(section.host)}/`);
+  }
+
+  await vscode.commands.executeCommand('vscode.openFolder', rootUri, { forceNewWindow });
+}
+
 interface QuickOpenItem extends vscode.QuickPickItem {
   entry?: RemoteEntry;
 }
@@ -64,7 +118,7 @@ async function showQuickOpen(
   provider: RemoteOrganizerTreeProvider,
   storage: RemoteStorage,
 ): Promise<void> {
-  const entries = provider.getEntries();
+  const entries = provider.getEntries().filter((e) => !isRootRemotePath(e.remotePath));
   if (entries.length === 0) {
     vscode.window.showInformationMessage('No remote workspaces found in history.');
     return;
@@ -167,8 +221,8 @@ async function showQuickOpen(
       quickPick.hide();
       await showQuickOpen(provider, storage);
     } else if (ev.button === removeBtn) {
-      await removeEntriesFromNativeHistory([entry], storage);
-      await provider.reload();
+      const res = await removeEntriesFromNativeHistory([entry], storage);
+      provider.applyOptimisticRemoval(res.removedIds);
       quickPick.hide();
       await showQuickOpen(provider, storage);
     }
@@ -203,6 +257,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const commands: vscode.Disposable[] = [
     vscode.commands.registerCommand('remoteOrganizer.refresh', async () => {
       provider.clearInvalidIds();
+      provider.clearPendingRemovals();
       await provider.reload();
     }),
 
@@ -312,6 +367,30 @@ export function activate(context: vscode.ExtensionContext): void {
       if (entry) {
         await openRemoteEntry(entry, true);
       }
+    }),
+
+    vscode.commands.registerCommand('remoteOrganizer.connectHost', async (arg?: HostNode) => {
+      if (!arg || arg.nodeType !== 'host') {
+        return;
+      }
+      const defaultNew = vscode.workspace
+        .getConfiguration('remoteOrganizer')
+        .get<boolean>('defaultOpenInNewWindow', false);
+      await connectHostToRoot(arg.section, provider.getEntries(), defaultNew);
+    }),
+
+    vscode.commands.registerCommand('remoteOrganizer.connectHostCurrentWindow', async (arg?: HostNode) => {
+      if (!arg || arg.nodeType !== 'host') {
+        return;
+      }
+      await connectHostToRoot(arg.section, provider.getEntries(), false);
+    }),
+
+    vscode.commands.registerCommand('remoteOrganizer.connectHostNewWindow', async (arg?: HostNode) => {
+      if (!arg || arg.nodeType !== 'host') {
+        return;
+      }
+      await connectHostToRoot(arg.section, provider.getEntries(), true);
     }),
 
     vscode.commands.registerCommand('remoteOrganizer.pin', async (arg?: WorkspaceNode) => {
@@ -427,8 +506,8 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!entry) {
         return;
       }
-      await removeEntriesFromNativeHistory([entry], storage);
-      await provider.reload();
+      const res = await removeEntriesFromNativeHistory([entry], storage);
+      provider.applyOptimisticRemoval(res.removedIds);
     }),
 
     vscode.commands.registerCommand('remoteOrganizer.cleanGroup', async (arg?: GroupNode | DirTreeNode) => {
@@ -460,7 +539,7 @@ export function activate(context: vscode.ExtensionContext): void {
       }
 
       const res = await removeEntriesFromNativeHistory(unpinned, storage);
-      await provider.reload();
+      provider.applyOptimisticRemoval(res.removedIds);
       vscode.window.showInformationMessage(
         `Removed ${res.removed} workspace(s) from native remote history.`,
       );
@@ -509,8 +588,8 @@ export function activate(context: vscode.ExtensionContext): void {
         scopeLabel,
       );
       provider.setInvalidIds(res.remainingInvalidIds);
-      if (res.changed) {
-        await provider.reload();
+      if (res.removedIds.length > 0) {
+        provider.applyOptimisticRemoval(res.removedIds);
       }
     }),
 
@@ -524,20 +603,20 @@ export function activate(context: vscode.ExtensionContext): void {
       if (res.remainingInvalidIds) {
         provider.setInvalidIds(res.remainingInvalidIds);
       }
-      if (res.changed) {
-        await provider.reload();
+      if (res.removedIds.length > 0) {
+        provider.applyOptimisticRemoval(res.removedIds);
       }
     }),
 
     vscode.commands.registerCommand('remoteOrganizer.batchRemove', async () => {
       await provider.reload();
-      const changed = await runManualBatchRemove(
+      const removedIds = await runManualBatchRemove(
         provider.getEntries(),
         provider.getMetadata(),
         storage,
       );
-      if (changed) {
-        await provider.reload();
+      if (removedIds.length > 0) {
+        provider.applyOptimisticRemoval(removedIds);
       }
     }),
 
@@ -556,7 +635,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   ];
 
-  context.subscriptions.push(treeView, storage, watchSub, focusSub, ...commands);
+  context.subscriptions.push(treeView, provider, storage, watchSub, focusSub, ...commands);
 
   void provider.reload();
 }
